@@ -1,0 +1,76 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>BH Vote Counter</title>
+<style>
+:root{--y:#ffcd28;--ink:#1e1f28;--red:#dc2d37;--grey:#6b6f7a;--line:#e4e4e8}
+*{box-sizing:border-box}body{margin:0;font-family:system-ui,Arial,sans-serif;color:var(--ink);background:#faf8f2;font-size:17px}
+header{background:var(--y);padding:18px 24px;display:flex;align-items:center;gap:14px}header img{width:48px;height:48px;border-radius:10px}
+header h1{margin:0;font-size:24px}header p{margin:2px 0 0;font-size:14px}
+main{max-width:1100px;margin:0 auto;padding:20px}
+.card{background:#fff;border:1px solid var(--line);border-radius:12px;padding:18px;margin-bottom:18px}
+button{font:inherit;font-weight:600;border:0;border-radius:8px;padding:11px 18px;cursor:pointer;background:var(--ink);color:#fff}
+button.fb{background:#1877f2}button:disabled{opacity:.5;cursor:default}
+select{font:inherit;padding:9px;border-radius:8px;border:1px solid var(--line);min-width:320px;max-width:100%}
+label{font-weight:600;display:block;margin:10px 0 6px}
+table{width:100%;border-collapse:collapse;font-size:15px}th,td{text-align:left;padding:8px 10px;border-bottom:1px solid var(--line);vertical-align:top}
+th{background:#f4f2ea;position:sticky;top:0}
+.ok{color:#137a3a;font-weight:600}.no{color:var(--grey)}.dup{color:#b26a00}
+.bars div{display:flex;align-items:center;gap:10px;margin:6px 0}.bars span.n{width:210px;font-weight:600}
+.bars span.b{height:20px;background:var(--red);border-radius:4px}.muted{color:var(--grey);font-size:14px}
+#status{font-weight:600}
+</style></head>
+<body>
+<header><span style="font-size:40px;line-height:48px">🗳️</span><div><h1>BH Vote Counter</h1><p>Counts the "Botohan 2028" comment poll on the Batang Henyo Facebook Page · one vote per account · J.P.C.I.T. Consultancy</p></div></header>
+<main>
+<div class="card">
+  <p><b>Step 1.</b> Log in with the Facebook account that manages the Batang Henyo Page.</p>
+  <button class="fb" id="login">Continue with Facebook</button> <span id="who" class="muted"></span>
+  <p class="muted">Data used: comment text, time, and the commenter's account ID and name (Business Asset User Profile Access) – only to count one vote per account. Nothing is saved by this page. <a href="privacy.html">Privacy Policy</a> · <a href="data-deletion.html">Data deletion</a></p>
+</div>
+<div class="card">
+  <label for="page">Step 2. Page</label><select id="page" disabled></select>
+  <label for="video">Step 3. Botohan video</label><select id="video" disabled></select>
+  <p><button id="count" disabled>Count votes</button> <span id="status"></span></p>
+</div>
+<div class="card" id="tallyCard" hidden><h2 style="margin-top:0">Tally</h2><div id="sum" class="muted"></div><div class="bars" id="bars"></div></div>
+<div class="card" id="listCard" hidden><h2 style="margin-top:0">Each comment and how it was counted</h2>
+  <div style="max-height:620px;overflow:auto"><table><thead><tr><th>Commenter</th><th>Comment</th><th>Time</th><th>Counted as</th></tr></thead><tbody id="rows"></tbody></table></div></div>
+</main>
+<script src="rules.js"></script>
+<script>
+const APP_ID='1861928531610990', CONFIG_ID='1166154979353387', V='v21.0';
+const $=id=>document.getElementById(id); let pages=[];
+const REASON={no_candidate:'No candidate name',rude:'Rude words',empty:'Empty',two_or_more:'Two names + rejection',rejection:'Rejects a candidate',unclear:'Unclear',not_on_list:'Not on the list',already_voted:'Already voted (first vote counts)'};
+function api(path,token){return new Promise((res,rej)=>FB.api(path,{access_token:token},r=>r&&!r.error?res(r):rej(r&&r.error)));}
+async function all(path,token,max=60){let out=[],url=path,n=0;while(url&&n<max){const r=await api(url,token);out=out.concat(r.data||[]);url=r.paging&&r.paging.next?r.paging.next.replace(/^https:\/\/graph\.facebook\.com\/v[\d.]+/,''):null;n++;}return out;}
+window.fbAsyncInit=function(){FB.init({appId:APP_ID,cookie:true,xfbml:false,version:V});};
+$('login').onclick=()=>FB.login(async r=>{
+  if(!r.authResponse){$('who').textContent='Login cancelled.';return;}
+  const me=await api('/me?fields=name',r.authResponse.accessToken); $('who').textContent='Logged in as '+me.name;
+  pages=await all('/me/accounts?fields=id,name,access_token',r.authResponse.accessToken);
+  $('page').innerHTML=pages.map((p,i)=>`<option value="${i}">${p.name}</option>`).join(''); $('page').disabled=false;
+  const bh=pages.findIndex(p=>/batang henyo/i.test(p.name)); if(bh>=0) $('page').value=bh; loadVideos();
+},{config_id:CONFIG_ID});
+$('page').onchange=loadVideos;
+async function loadVideos(){const p=pages[$('page').value]; $('video').disabled=true; $('count').disabled=true;
+  const vids=await all(`/${p.id}/video_reels?fields=id,post_id,description,created_time`,p.access_token,3);
+  const bot=vids.filter(v=>/botohan|presidente/i.test(v.description||'')); const list=bot.length?bot:vids;
+  $('video').innerHTML=list.map(v=>`<option value="${v.post_id}">${new Date(v.created_time).toLocaleDateString()} · ${(v.description||'').slice(0,70)}</option>`).join('');
+  $('video').disabled=false; $('count').disabled=false;}
+$('count').onclick=async()=>{const p=pages[$('page').value], post=$('video').value; $('count').disabled=true; $('status').textContent='Loading comments…';
+  try{
+    const cs=await all(`/${post}/comments?filter=toplevel&order=chronological&limit=100&fields=id,message,created_time,from{id,name}`,p.access_token,100);
+    const seen=new Set(), tally={}, rows=[]; let valid=0;
+    for(const c of cs){ if(c.from&&c.from.id===p.id) continue; const r=window.__an(c.message||''); let cls='no',txt=REASON[r.res]||r.res;
+      if(r.res==='ok'){ const who=c.from?c.from.id:null;
+        if(who&&seen.has(who)){cls='dup';txt=REASON.already_voted;} else { if(who) seen.add(who); tally[r.k]=(tally[r.k]||0)+1; valid++; cls='ok'; txt='#'+r.k+' '+window.__CANDS[r.k]; } }
+      rows.push(`<tr><td>${c.from?esc(c.from.name):'<span class=muted>(hidden)</span>'}</td><td>${esc(c.message||'')}</td><td class=muted>${new Date(c.created_time).toLocaleString()}</td><td class="${cls}">${txt}</td></tr>`);}
+    $('rows').innerHTML=rows.join(''); const top=Object.entries(tally).sort((a,b)=>b[1]-a[1]), mx=top.length?top[0][1]:1;
+    $('bars').innerHTML=top.map(([k,n])=>`<div><span class=n>#${k} ${window.__CANDS[k]}</span><span class=b style="width:${Math.max(4,520*n/mx)}px"></span><b>${n}</b></div>`).join('');
+    $('sum').textContent=`${cs.length} comments read · ${valid} valid votes (one per account) · ${cs.length-valid} not counted`;
+    $('tallyCard').hidden=$('listCard').hidden=false; $('status').textContent='Done.';
+  }catch(e){$('status').textContent='Error: '+(e&&e.message||e);} $('count').disabled=false;};
+function esc(s){return s.replace(/[&<>"]/g,m=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[m]));}
+</script>
+<script async defer crossorigin="anonymous" src="https://connect.facebook.net/en_US/sdk.js"></script>
+</body></html>
