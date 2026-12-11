@@ -48,6 +48,7 @@ $('login').onclick=()=>FB.login(r=>{(async()=>{
   if(!r.authResponse){$('who').textContent='Login cancelled.';return;}
   const me=await api('/me?fields=name',r.authResponse.accessToken); $('who').textContent='Logged in as '+me.name;
   pages=await all('/me/accounts?fields=id,name,access_token',r.authResponse.accessToken);
+  if(!pages.some(p=>p.id==='1406833122524302')){try{pages.unshift(await api('/1406833122524302?fields=id,name,access_token',r.authResponse.accessToken));}catch(e){}}
   $('page').innerHTML=pages.map((p,i)=>`<option value="${i}">${p.name}</option>`).join(''); $('page').disabled=false;
   const bh=pages.findIndex(p=>/batang henyo/i.test(p.name)); if(bh>=0) $('page').value=bh; loadVideos();
 })().catch(e=>{$('who').textContent='Error: '+(e&&e.message||e);});},{config_id:CONFIG_ID});
@@ -55,7 +56,7 @@ $('page').onchange=loadVideos;
 async function loadVideos(){const p=pages[$('page').value]; $('video').disabled=true; $('count').disabled=true;
   const vids=await all(`/${p.id}/video_reels?fields=id,post_id,description,created_time`,p.access_token,3);
   const bot=vids.filter(v=>/botohan|presidente/i.test(v.description||'')); const list=bot.length?bot:vids;
-  $('video').innerHTML=list.map(v=>`<option value="${v.post_id}">${new Date(v.created_time).toLocaleDateString()} · ${(v.description||'').slice(0,70)}</option>`).join('');
+  $('video').innerHTML=list.map(v=>`<option value="${String(v.post_id).includes('_')?v.post_id:p.id+'_'+v.post_id}">${new Date(v.created_time).toLocaleDateString()} · ${(v.description||'').slice(0,70)}</option>`).join('');
   $('video').disabled=false; $('count').disabled=false;}
 $('count').onclick=async()=>{const p=pages[$('page').value], post=$('video').value; $('count').disabled=true; $('status').textContent='Loading comments…';
   try{
